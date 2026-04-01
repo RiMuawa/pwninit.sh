@@ -214,6 +214,16 @@ EOF
     chmod +x "$solve_path"
 }
 
+print_separator() {
+    printf '%s\n' '------------------------------------------------------------'
+}
+
+run_checksec() {
+    local target="$1"
+    msg "checksec output:"
+    checksec --file="$target"
+}
+
 parse_args() {
     while [ "$#" -gt 0 ]; do
         case "$1" in
@@ -261,6 +271,7 @@ main() {
     need_cmd dirname
     need_cmd basename
     need_cmd mkdir
+    need_cmd checksec
 
     parse_args "$@"
 
@@ -353,18 +364,26 @@ main() {
         patchelf --replace-needed libc.so.6 "$(basename "$local_libc")" "$out_path"
     fi
 
+    local solve_path=""
     if [ "$NO_STUB" -eq 0 ]; then
-        local solve_path
         solve_path="${work_dir}/solve.py"
         msg "writing solve.py stub"
         gen_solve_stub "$solve_path" "$(basename "$out_path")" "$(basename "$local_libc")" "$(basename "$local_ld")"
     fi
 
-    msg ""
-    msg "done."
-    msg "patched binary: $out_path"
-    msg "local libc:     $local_libc"
-    msg "local ld:       $local_ld"
+    print_separator
+    msg "Patch completed successfully."
+    if [ "$NO_STUB" -eq 0 ]; then
+        msg "Template has been written."
+        msg "Template path: $solve_path"
+    else
+        msg "Template generation was skipped."
+    fi
+    msg "Patched ELF: $out_path"
+    msg "Local libc: $local_libc"
+    msg "Local ld: $local_ld"
+    print_separator
+    run_checksec "$out_path"
 }
 
 main "$@"
