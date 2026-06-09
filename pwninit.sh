@@ -9,11 +9,14 @@ LIBC=""
 LD=""
 OUT=""
 NO_STUB=0
+PRINT_BASH_COMPLETION=0
 
 usage() {
     cat <<'EOF'
 Usage:
   ./pwninit.sh --bin ./chall --libc ./libc.so.6 [--ld ./ld.so] [--out ./chall_patched] [--no-stub]
+  source <(./pwninit.sh --completion-bash)
+  source <(pwninit --completion-bash)
 
 Options:
   --bin      target binary
@@ -21,6 +24,7 @@ Options:
   --ld       optional ld path; if omitted, auto match from local glibc-all-in-one index
   --out      patched binary output path
   --no-stub  do not generate solve.py
+  --completion-bash  print bash completion script
   -h, --help show this help
 EOF
 }
@@ -47,7 +51,11 @@ ask_if_empty() {
     local prompt="$2"
     local value="${!var_name:-}"
     if [ -z "$value" ]; then
-        read -r -p "$prompt" value
+        if [ -t 0 ] && [ -t 1 ]; then
+            read -e -r -p "$prompt" value
+        else
+            read -r -p "$prompt" value
+        fi
         printf -v "$var_name" '%s' "$value"
     fi
 }
@@ -224,6 +232,30 @@ run_checksec() {
     checksec --file="$target"
 }
 
+emit_bash_completion() {
+    cat <<'EOF'
+_pwninit_sh_completion() {
+    local cur prev
+    cur="${COMP_WORDS[COMP_CWORD]}"
+    prev="${COMP_WORDS[COMP_CWORD-1]}"
+
+    case "$prev" in
+        --bin|--libc|--ld|--out)
+            COMPREPLY=( $(compgen -f -- "$cur") )
+            compopt -o filenames 2>/dev/null || true
+            return 0
+            ;;
+    esac
+
+    COMPREPLY=( $(compgen -W '--bin --libc --ld --out --no-stub --completion-bash -h --help' -- "$cur") )
+}
+
+complete -F _pwninit_sh_completion ./pwninit.sh
+complete -F _pwninit_sh_completion pwninit.sh
+complete -F _pwninit_sh_completion pwninit
+EOF
+}
+
 parse_args() {
     while [ "$#" -gt 0 ]; do
         case "$1" in
@@ -247,6 +279,10 @@ parse_args() {
                 NO_STUB=1
                 shift
                 ;;
+            --completion-bash)
+                PRINT_BASH_COMPLETION=1
+                shift
+                ;;
             -h|--help)
                 usage
                 exit 0
@@ -259,6 +295,13 @@ parse_args() {
 }
 
 main() {
+    parse_args "$@"
+
+    if [ "$PRINT_BASH_COMPLETION" -eq 1 ]; then
+        emit_bash_completion
+        exit 0
+    fi
+
     need_cmd patchelf
     need_cmd file
     need_cmd readlink
@@ -272,8 +315,6 @@ main() {
     need_cmd basename
     need_cmd mkdir
     need_cmd checksec
-
-    parse_args "$@"
 
     ask_if_empty BIN  "bin: "
     ask_if_empty LIBC "libc: "
